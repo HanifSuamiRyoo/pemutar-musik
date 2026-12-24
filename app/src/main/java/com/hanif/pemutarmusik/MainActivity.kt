@@ -168,12 +168,7 @@ data class PlaylistItem(
     val songIds: List<Long>
 )
 
-data class ThemeConfig(
-    val wallpaperUri: String? = null,
-    val blurDp: Float = 12f,
-    val dimAlpha: Float = 0.68f,
-    val accentHex: Long = 0xFF38BDF8
-)
+
 
 enum class MainTab(val label: String, val icon: ImageVector) {
     SONGS("Lagu", Icons.Rounded.LibraryMusic),
