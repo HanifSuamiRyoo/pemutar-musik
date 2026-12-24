@@ -306,19 +306,19 @@ private object PrefsStore {
     fun loadTheme(context: Context): ThemeConfig {
         val p = prefs(context)
         return ThemeConfig(
-            wallpaperUri = p.getString(KEY_WALLPAPER_URI, null)?.ifBlank { null },
-            blurDp = p.getFloat(KEY_BLUR_DP, 12f),
+            wallpaperPath = p.getString(KEY_WALLPAPER_URI, null)?.ifBlank { null },
+            blurRadius = p.getFloat(KEY_BLUR_DP, 12f),
             dimAlpha = p.getFloat(KEY_DIM_ALPHA, 0.68f),
-            accentHex = p.getLong(KEY_ACCENT_HEX, 0xFF38BDF8)
+            accentColorHex = p.getLong(KEY_ACCENT_HEX, 0xFF38BDF8)
         )
     }
 
     fun saveTheme(context: Context, config: ThemeConfig) {
         prefs(context).edit()
-            .putString(KEY_WALLPAPER_URI, config.wallpaperUri ?: "")
-            .putFloat(KEY_BLUR_DP, config.blurDp)
+            .putString(KEY_WALLPAPER_URI, config.wallpaperPath ?: "")
+            .putFloat(KEY_BLUR_DP, config.blurRadius)
             .putFloat(KEY_DIM_ALPHA, config.dimAlpha)
-            .putLong(KEY_ACCENT_HEX, config.accentHex)
+            .putLong(KEY_ACCENT_HEX, config.accentColorHex)
             .apply()
     }
 }
@@ -560,7 +560,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
     val context = LocalContext.current
 
     var themeConfig by remember { mutableStateOf(PrefsStore.loadTheme(context)) }
-    val accentColor = remember(themeConfig.accentHex) { Color(themeConfig.accentHex) }
+    val accentColor = remember(themeConfig.accentColorHex) { Color(themeConfig.accentColorHex) }
 
     val colorScheme = remember(accentColor) {
         darkColorScheme(
@@ -622,7 +622,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
         ) { uri ->
             if (uri != null) {
                 takePersistableReadPermission(context, uri)
-                val updated = themeConfig.copy(wallpaperUri = uri.toString())
+                val updated = themeConfig.copy(wallpaperPath = uri.toString())
                 themeConfig = updated
                 PrefsStore.saveTheme(context, updated)
             }
@@ -789,17 +789,17 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                 .background(Color(0xFF000000))
         ) {
             // Optional custom blurred wallpaper background
-            if (!themeConfig.wallpaperUri.isNullOrBlank()) {
+            if (!themeConfig.wallpaperPath.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
-                        .data(Uri.parse(themeConfig.wallpaperUri))
+                        .data(Uri.parse(themeConfig.wallpaperPath))
                         .crossfade(true)
                         .build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(themeConfig.blurDp.dp)
+                        .blur(themeConfig.blurRadius.dp)
                 )
                 Box(
                     modifier = Modifier
@@ -933,10 +933,10 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                 config = themeConfig,
                                 accentColor = accentColor,
                                 onPickWallpaper = { wallpaperPickerLauncher.launch(arrayOf("image/*")) },
-                                onClearWallpaper = { updateTheme(themeConfig.copy(wallpaperUri = null)) },
-                                onBlurChange = { updateTheme(themeConfig.copy(blurDp = it)) },
+                                onClearWallpaper = { updateTheme(themeConfig.copy(wallpaperPath = null)) },
+                                onBlurChange = { updateTheme(themeConfig.copy(blurRadius = it)) },
                                 onDimChange = { updateTheme(themeConfig.copy(dimAlpha = it)) },
-                                onAccentChange = { updateTheme(themeConfig.copy(accentHex = it)) },
+                                onAccentChange = { updateTheme(themeConfig.copy(accentColorHex = it)) },
                                 onOpenCredits = { showCreditsDialog = true }
                             )
                         }
@@ -1018,8 +1018,8 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                 currentSong?.let { song ->
                     NowPlayingOverlay(
                         song = song,
-                        wallpaperUri = themeConfig.wallpaperUri,
-                        blurDp = themeConfig.blurDp,
+                        wallpaperPath = themeConfig.wallpaperPath,
+                        blurRadius = themeConfig.blurRadius,
                         isPlaying = isPlaying,
                         positionMs = positionMs,
                         durationMs = durationMs.takeIf { it > 0L } ?: song.durationMs,
@@ -1871,7 +1871,7 @@ private fun ThemeTab(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(AccentPresets) { preset ->
                         val color = Color(preset.hex)
-                        val selected = preset.hex == config.accentHex
+                        val selected = preset.hex == config.accentColorHex
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 modifier = Modifier
@@ -1919,7 +1919,7 @@ private fun ThemeTab(
                 Text("Wallpaper Latar", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (config.wallpaperUri == null) "Mode OLED Hitam Polos" else "Wallpaper kustom aktif",
+                    text = if (config.wallpaperPath == null) "Mode OLED Hitam Polos" else "Wallpaper kustom aktif",
                     fontSize = 12.sp,
                     color = Color(0xFFA1A1AA)
                 )
@@ -1937,7 +1937,7 @@ private fun ThemeTab(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Pilih Foto")
                     }
-                    if (config.wallpaperUri != null) {
+                    if (config.wallpaperPath != null) {
                         OutlinedButton(
                             onClick = onClearWallpaper,
                             shape = RoundedCornerShape(12.dp)
@@ -1947,15 +1947,15 @@ private fun ThemeTab(
                     }
                 }
 
-                if (config.wallpaperUri != null) {
+                if (config.wallpaperPath != null) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Efek Blur: ${config.blurDp.toInt()} dp",
+                        text = "Efek Blur: ${config.blurRadius.toInt()} dp",
                         fontSize = 12.sp,
                         color = Color(0xFFD4D4D8)
                     )
                     Slider(
-                        value = config.blurDp,
+                        value = config.blurRadius,
                         onValueChange = onBlurChange,
                         valueRange = 0f..24f,
                         colors = SliderDefaults.colors(
@@ -2104,8 +2104,8 @@ private fun MiniPlayerBar(
 @Composable
 private fun NowPlayingOverlay(
     song: SongItem,
-    wallpaperUri: String?,
-    blurDp: Float,
+    wallpaperPath: String?,
+    blurRadius: Float,
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
@@ -2144,7 +2144,7 @@ private fun NowPlayingOverlay(
             .background(Color(0xFF000000))
     ) {
         // Blurred backdrop from album art or custom wallpaper
-        val backdropUri = song.albumArtUri ?: wallpaperUri?.let { Uri.parse(it) }
+        val backdropUri = song.albumArtUri ?: wallpaperPath?.let { Uri.parse(it) }
         if (backdropUri != null) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
@@ -2155,7 +2155,7 @@ private fun NowPlayingOverlay(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(blurDp.coerceAtLeast(14f).dp)
+                    .blur(blurRadius.coerceAtLeast(14f).dp)
             )
         }
 
