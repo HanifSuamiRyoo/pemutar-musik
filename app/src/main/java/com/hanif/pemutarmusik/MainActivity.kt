@@ -1947,3 +1947,269 @@ private fun NowPlayingOverlay(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
+                text = song.artist,
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(26.dp))
+
+            Slider(
+                value = if (isSeeking) seekFraction else progress,
+                onValueChange = {
+                    isSeeking = true
+                    seekFraction = it
+                },
+                onValueChangeFinished = {
+                    val target = (seekFraction * safeDuration).toLong().coerceIn(0L, safeDuration)
+                    onSeekTo(target)
+                    isSeeking = false
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = accent,
+                    activeTrackColor = accent,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val shownPos = if (isSeeking) (seekFraction * safeDuration).toLong() else positionMs
+                Text(formatDuration(shownPos), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                IconButton(onClick = onToggleShuffle) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = "Acak",
+                        tint = if (shuffleEnabled) accent else Color.White.copy(alpha = 0.55f)
+                    )
+                }
+                IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Sebelumnya",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .clickable { onTogglePlay() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Jeda" else "Putar",
+                        tint = Color.Black,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Berikutnya",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                IconButton(onClick = onCycleRepeat) {
+                    Icon(
+                        imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) {
+                            Icons.Rounded.RepeatOne
+                        } else {
+                            Icons.Rounded.Repeat
+                        },
+                        contentDescription = "Ulangi",
+                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
+                            accent
+                        } else {
+                            Color.White.copy(alpha = 0.55f)
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun CreateOrEditPlaylistDialog(
+    title: String,
+    initialName: String,
+    initialIconKey: String,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var selectedIcon by remember { mutableStateOf(initialIconKey) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF121620),
+        title = { Text(title, color = Color.White) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = { Text("Nama playlist...") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = accent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text("Pilih Ikon", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(playlistIconOptions) { (key, label) ->
+                        val isSelected = selectedIcon == key
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) accent else Color.White.copy(alpha = 0.08f)
+                                )
+                                .clickable { selectedIcon = key },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = playlistIconForKey(key),
+                                contentDescription = label,
+                                tint = if (isSelected) Color.Black else Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val cleaned = name.trim()
+                    if (cleaned.isNotEmpty()) onConfirm(cleaned, selectedIcon)
+                }
+            ) {
+                Text("Simpan", color = accent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = Color.White.copy(alpha = 0.7f))
+            }
+        }
+    )
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    song: Song,
+    playlists: List<Playlist>,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onToggleSongInPlaylist: (Playlist) -> Unit,
+    onCreateNew: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF121620),
+        title = {
+            Text(
+                text = "Simpan ke Playlist",
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = song.title,
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = "Belum ada playlist. Bikin dulu yuk!",
+                        color = Color.White.copy(alpha = 0.58f),
+                        fontSize = 13.sp
+                    )
+                } else {
+                    playlists.forEach { pl ->
+                        val inPl = song.id in pl.songIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onToggleSongInPlaylist(pl) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = playlistIconForKey(pl.iconKey),
+                                contentDescription = null,
+                                tint = if (inPl) accent else Color.White.copy(alpha = 0.6f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = pl.name,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (inPl) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Sudah ada",
+                                    tint = accent
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Selesai", color = accent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCreateNew) {
+                Text("+ Playlist Baru", color = Color.White.copy(alpha = 0.8f))
+            }
+        }
+    )
+}
