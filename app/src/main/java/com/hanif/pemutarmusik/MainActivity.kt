@@ -20,16 +20,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -123,6 +127,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.media3.common.MediaItem
@@ -168,8 +173,6 @@ data class PlaylistItem(
     val songIds: List<Long>
 )
 
-
-
 enum class MainTab(val label: String, val icon: ImageVector) {
     SONGS("Lagu", Icons.Rounded.LibraryMusic),
     PLAYLISTS("Playlist", Icons.Rounded.QueueMusic),
@@ -186,13 +189,13 @@ enum class SortMode(val label: String) {
 private data class AccentPreset(val name: String, val hex: Long)
 
 private val AccentPresets = listOf(
-    AccentPreset("Ryo Blue", 0xFF38BDF8),
-    AccentPreset("Silver", 0xFFE5E7EB),
-    AccentPreset("Indigo", 0xFF818CF8),
-    AccentPreset("Emerald", 0xFF34D399),
-    AccentPreset("Rose", 0xFFFB7185),
-    AccentPreset("Amber", 0xFFFBBF24),
-    AccentPreset("Crimson", 0xFFEF4444)
+    AccentPreset("Ryo Blue", 0xFF38BDF8L),
+    AccentPreset("Silver", 0xFFE5E7EBL),
+    AccentPreset("Indigo", 0xFF818CF8L),
+    AccentPreset("Emerald", 0xFF34D399L),
+    AccentPreset("Rose", 0xFFFB7185L),
+    AccentPreset("Amber", 0xFFFBBF24L),
+    AccentPreset("Crimson", 0xFFEF4444L)
 )
 
 private val PlaylistIconKeys = listOf(
@@ -309,7 +312,7 @@ private object PrefsStore {
             wallpaperPath = p.getString(KEY_WALLPAPER_URI, null)?.ifBlank { null },
             blurRadius = p.getFloat(KEY_BLUR_DP, 12f),
             dimAlpha = p.getFloat(KEY_DIM_ALPHA, 0.68f),
-            accentColorHex = p.getLong(KEY_ACCENT_HEX, 0xFF38BDF8)
+            accentColorHex = p.getLong(KEY_ACCENT_HEX, 0xFF38BDF8L)
         )
     }
 
@@ -825,7 +828,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                         .fillMaxSize()
                         .statusBarsPadding()
                 ) {
-                    // Header
+                    // Header (ikon kredit pojok kanan atas sudah dihapus agar tidak dobel)
                     HeaderBar(
                         title = when {
                             selectedTab == MainTab.PLAYLISTS && activePlaylistId != null ->
@@ -847,8 +850,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                             if (!searchVisible) searchQuery = ""
                         },
                         onSearchChange = { searchQuery = it },
-                        onRefresh = { scanTrigger++ },
-                        onCreditsClick = { showCreditsDialog = true }
+                        onRefresh = { scanTrigger++ }
                     )
 
                     // Main Tab Content
@@ -968,52 +970,65 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                         }
                     }
 
-                    // Bottom Navigation Bar
-                    NavigationBar(
-                        containerColor = Color(0xFF0A0A0D).copy(alpha = 0.96f),
-                        contentColor = Color.White,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.navigationBarsPadding()
+                    // Floating Pill Bottom Navigation Bar
+                    Surface(
+                        color = Color(0xFF0A0A0D).copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(32.dp),
+                        border = BorderStroke(1.dp, Color(0xFF27272A)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = selectedTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    selectedTab = tab
-                                    if (tab != MainTab.PLAYLISTS) activePlaylistId = null
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            contentColor = Color.White,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets(0, 0, 0, 0)
+                        ) {
+                            MainTab.entries.forEach { tab ->
+                                val selected = selectedTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = {
+                                        selectedTab = tab
+                                        if (tab != MainTab.PLAYLISTS) activePlaylistId = null
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = accentColor,
+                                        selectedTextColor = accentColor,
+                                        indicatorColor = accentColor.copy(alpha = 0.16f),
+                                        unselectedIconColor = Color(0xFF71717A),
+                                        unselectedTextColor = Color(0xFF71717A)
                                     )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 11.sp,
-                                        maxLines = 1
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = accentColor,
-                                    selectedTextColor = accentColor,
-                                    indicatorColor = accentColor.copy(alpha = 0.16f),
-                                    unselectedIconColor = Color(0xFF71717A),
-                                    unselectedTextColor = Color(0xFF71717A)
                                 )
-                            )
+                            }
                         }
                     }
                 }
             }
 
-            // Full-Screen Now Playing Overlay
+            // Full-Screen Now Playing Overlay (clean layer above everything)
             AnimatedVisibility(
                 visible = showNowPlaying && currentSong != null,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(10f)
             ) {
                 currentSong?.let { song ->
                     NowPlayingOverlay(
@@ -1194,8 +1209,7 @@ private fun HeaderBar(
     searchQuery: String,
     onSearchToggle: () -> Unit,
     onSearchChange: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onCreditsClick: () -> Unit
+    onRefresh: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1235,13 +1249,6 @@ private fun HeaderBar(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Pindai Ulang",
                     tint = Color(0xFFD4D4D8)
-                )
-            }
-            IconButton(onClick = onCreditsClick) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = "Kredit",
-                    tint = accentColor
                 )
             }
         }
@@ -1284,7 +1291,6 @@ private fun SongsTab(
     onAddToPlaylist: (SongItem) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        // Quick action & sort row
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2034,7 +2040,7 @@ private fun MiniPlayerBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .clip(shape)
             .background(Color(0xFF131319).copy(alpha = 0.96f))
             .border(1.dp, Color(0xFF2C2C35), shape)
@@ -2135,13 +2141,17 @@ private fun NowPlayingOverlay(
         (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     }
 
-    val overlayShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val artworkShape = RoundedCornerShape(24.dp)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
     ) {
         // Blurred backdrop from album art or custom wallpaper
         val backdropUri = song.albumArtUri ?: wallpaperPath?.let { Uri.parse(it) }
@@ -2176,12 +2186,6 @@ private fun NowPlayingOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(overlayShape)
-                .border(
-                    width = 1.dp,
-                    color = Color(0xFF2C2C36),
-                    shape = overlayShape
-                )
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 14.dp),
@@ -2230,40 +2234,47 @@ private fun NowPlayingOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Rounded corner bordered artwork container
-            Box(
+            // Artwork container scales safely so bottom controls never overlap
+            BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxWidth(0.84f)
-                    .aspectRatio(1f)
-                    .clip(artworkShape)
-                    .background(Color(0xFF141419))
-                    .border(1.5.dp, Color(0xFF3A3A46), artworkShape),
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Album,
-                    contentDescription = null,
-                    tint = accentColor.copy(alpha = 0.65f),
-                    modifier = Modifier.size(92.dp)
-                )
-                if (song.albumArtUri != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(song.albumArtUri)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = song.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(artworkShape)
+                val maxW = maxWidth * 0.84f
+                val maxH = maxHeight * 0.92f
+                val artSize = if (maxW < maxH) maxW else maxH
+
+                Box(
+                    modifier = Modifier
+                        .size(artSize)
+                        .clip(artworkShape)
+                        .background(Color(0xFF141419))
+                        .border(1.5.dp, Color(0xFF3A3A46), artworkShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Album,
+                        contentDescription = null,
+                        tint = accentColor.copy(alpha = 0.65f),
+                        modifier = Modifier.size(92.dp)
                     )
+                    if (song.albumArtUri != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(song.albumArtUri)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(artworkShape)
+                        )
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.weight(1f))
 
             // Song metadata
             Column(
@@ -2396,11 +2407,13 @@ private fun NowPlayingOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Secondary actions
+            // Secondary actions (bersih tanpa garis / bingkai pill numpuk)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 ActionChipButton(
