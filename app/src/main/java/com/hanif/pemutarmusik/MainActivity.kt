@@ -53,23 +53,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -83,7 +79,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -115,7 +110,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -175,7 +169,7 @@ data class SongItem(
 data class PlaylistItem(
     val id: String,
     val name: String,
-    val iconKey: String,
+    val iconKey: String = "music",
     val customImageUri: String?,
     val songIds: List<Long>
 )
@@ -204,30 +198,6 @@ private val AccentPresets = listOf(
     AccentPreset("Amber", 0xFFFBBF24L),
     AccentPreset("Crimson", 0xFFEF4444L)
 )
-
-private val PlaylistIconKeys = listOf(
-    "music",
-    "favorite",
-    "star",
-    "headphones",
-    "album",
-    "night",
-    "graphic",
-    "awesome"
-)
-
-private fun iconForKey(key: String): ImageVector {
-    return when (key) {
-        "favorite" -> Icons.Rounded.Favorite
-        "star" -> Icons.Rounded.Star
-        "headphones" -> Icons.Rounded.Headphones
-        "album" -> Icons.Rounded.Album
-        "night" -> Icons.Rounded.Nightlight
-        "graphic" -> Icons.Rounded.GraphicEq
-        "awesome" -> Icons.Rounded.AutoAwesome
-        else -> Icons.Rounded.MusicNote
-    }
-}
 
 private fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
@@ -950,28 +920,6 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                         accentColor = accentColor,
                                         onBack = { activePlaylistId = null },
                                         onEditPlaylist = { editingPlaylist = openedPlaylist },
-                                        onChangeCoverPhoto = { uri ->
-                                            takePersistableReadPermission(context, uri)
-                                            val targetId = openedPlaylist.id
-                                            scope.launch {
-                                                val copied = withContext(Dispatchers.IO) {
-                                                    copyImageToInternalStorage(context, uri, targetId)
-                                                }
-                                                val resolved = copied ?: uri.toString()
-                                                val oldUri = playlists.find { it.id == targetId }?.customImageUri
-                                                if (resolved != oldUri) {
-                                                    deleteInternalCoverIfOwned(context, oldUri)
-                                                }
-                                                val updated = playlists.map { pl ->
-                                                    if (pl.id == targetId) {
-                                                        pl.copy(customImageUri = resolved)
-                                                    } else {
-                                                        pl
-                                                    }
-                                                }
-                                                updatePlaylists(updated)
-                                            }
-                                        },
                                         onPlaySong = { list, index -> playQueue(list, index) },
                                         onPlayAll = { list -> playQueue(list, 0) },
                                         onRemoveSong = { songId ->
@@ -1170,7 +1118,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                         showCreatePlaylistDialog = false
                         editingPlaylist = null
                     },
-                    onSave = { name, iconKey, customUri ->
+                    onSave = { name, customUri ->
                         val target = editingPlaylist
                         showCreatePlaylistDialog = false
                         editingPlaylist = null
@@ -1188,7 +1136,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                 val newPl = PlaylistItem(
                                     id = newId,
                                     name = name.trim(),
-                                    iconKey = iconKey,
+                                    iconKey = "music",
                                     customImageUri = finalUri,
                                     songIds = emptyList()
                                 )
@@ -1218,7 +1166,6 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                     if (pl.id == target.id) {
                                         pl.copy(
                                             name = name.trim(),
-                                            iconKey = iconKey,
                                             customImageUri = finalUri
                                         )
                                     } else {
@@ -1704,7 +1651,7 @@ private fun PlaylistsTab(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Belum ada playlist.\nBuat playlist baru dengan ikon bawaan atau foto dari galeri.",
+                    text = "Belum ada playlist.\nBuat playlist baru dan tambahkan lagu favorit kamu.",
                     color = Color(0xFF71717A),
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center
@@ -1790,7 +1737,7 @@ private fun PlaylistCover(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = iconForKey(playlist.iconKey),
+            imageVector = Icons.Rounded.MusicNote,
             contentDescription = null,
             tint = accentColor,
             modifier = Modifier.size(iconSize)
@@ -1820,21 +1767,11 @@ private fun PlaylistDetailView(
     accentColor: Color,
     onBack: () -> Unit,
     onEditPlaylist: () -> Unit,
-    onChangeCoverPhoto: (Uri) -> Unit,
     onPlaySong: (List<SongItem>, Int) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
     onRemoveSong: (Long) -> Unit,
     onDeletePlaylist: () -> Unit
 ) {
-    val currentOnChangeCoverPhoto by rememberUpdatedState(onChangeCoverPhoto)
-    val coverPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            currentOnChangeCoverPhoto(uri)
-        }
-    }
-
     Column(modifier = Modifier.fillMaxSize()) {
         // Top Action Bar (Kembali, Edit, Hapus)
         Row(
@@ -1880,7 +1817,7 @@ private fun PlaylistDetailView(
             ),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Hero Header dengan foto cover besar & klik langsung untuk ganti foto
+            // Hero Header bersih (edit playlist hanya lewat ikon pensil di kanan atas)
             item(key = "playlist_hero_header") {
                 Column(
                     modifier = Modifier
@@ -1888,40 +1825,14 @@ private fun PlaylistDetailView(
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(204.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .clickable { coverPicker.launch(arrayOf("image/*")) }
-                    ) {
-                        PlaylistCover(
-                            playlist = playlist,
-                            accentColor = accentColor,
-                            modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 22.dp,
-                            iconSize = 74.dp,
-                            borderWidth = 1.5.dp
-                        )
-
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(10.dp)
-                                .size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhotoCamera,
-                                    contentDescription = "Ganti Foto Cover",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
+                    PlaylistCover(
+                        playlist = playlist,
+                        accentColor = accentColor,
+                        modifier = Modifier.size(204.dp),
+                        cornerRadius = 22.dp,
+                        iconSize = 74.dp,
+                        borderWidth = 1.5.dp
+                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -1938,7 +1849,7 @@ private fun PlaylistDetailView(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "${songs.size} lagu • Ketuk foto untuk mengganti cover",
+                        text = "${songs.size} lagu",
                         fontSize = 12.sp,
                         color = Color(0xFFA1A1AA),
                         textAlign = TextAlign.Center
@@ -1946,46 +1857,25 @@ private fun PlaylistDetailView(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Button(
+                        onClick = { if (songs.isNotEmpty()) onPlayAll(songs) },
+                        enabled = songs.isNotEmpty(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentColor,
+                            contentColor = Color.Black,
+                            disabledContainerColor = Color(0xFF27272A),
+                            disabledContentColor = Color(0xFF71717A)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp)
                     ) {
-                        Button(
-                            onClick = { if (songs.isNotEmpty()) onPlayAll(songs) },
-                            enabled = songs.isNotEmpty(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = Color.Black,
-                                disabledContainerColor = Color(0xFF27272A),
-                                disabledContentColor = Color(0xFF71717A)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Putar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        }
-
-                        OutlinedButton(
-                            onClick = { coverPicker.launch(arrayOf("image/*")) },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color(0xFF3F3F46)),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Image,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Ganti Foto", color = Color.White, fontSize = 13.sp)
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Putar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -2716,14 +2606,11 @@ private fun PlaylistEditorDialog(
     initialPlaylist: PlaylistItem?,
     accentColor: Color,
     onDismiss: () -> Unit,
-    onSave: (name: String, iconKey: String, customUri: String?) -> Unit
+    onSave: (name: String, customUri: String?) -> Unit
 ) {
     val context = LocalContext.current
     val isEditMode = initialPlaylist != null
     var name by remember(initialPlaylist?.id) { mutableStateOf(initialPlaylist?.name ?: "") }
-    var selectedIconKey by remember(initialPlaylist?.id) {
-        mutableStateOf(initialPlaylist?.iconKey ?: "music")
-    }
     var customImageUri by remember(initialPlaylist?.id) {
         mutableStateOf(initialPlaylist?.customImageUri)
     }
@@ -2753,16 +2640,16 @@ private fun PlaylistEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Preview cover besar di tengah dialog
+                // Satu pintu pilih/ganti foto: langsung ketuk kotak preview cover
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(124.dp)
+                            .size(132.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF1A1A22))
                             .border(1.5.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
@@ -2770,10 +2657,10 @@ private fun PlaylistEditorDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = iconForKey(selectedIconKey),
+                            imageVector = Icons.Rounded.MusicNote,
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(48.dp)
                         )
                         if (!customImageUri.isNullOrBlank()) {
                             AsyncImage(
@@ -2787,10 +2674,31 @@ private fun PlaylistEditorDialog(
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(18.dp))
                             )
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.78f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable { customImageUri = null }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Hapus Foto",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
                         }
                         Surface(
                             shape = CircleShape,
                             color = Color.Black.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(6.dp)
@@ -2822,70 +2730,12 @@ private fun PlaylistEditorDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                Text("Pilih Ikon", fontSize = 12.sp, color = Color(0xFFA1A1AA))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(PlaylistIconKeys) { key ->
-                        val selected = customImageUri == null && selectedIconKey == key
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) accentColor.copy(alpha = 0.2f) else Color(0xFF1E1E26))
-                                .border(
-                                    1.dp,
-                                    if (selected) accentColor else Color(0xFF2E2E38),
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable {
-                                    selectedIconKey = key
-                                    customImageUri = null
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = iconForKey(key),
-                                contentDescription = key,
-                                tint = if (selected) accentColor else Color(0xFFD4D4D8),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { imagePicker.launch(arrayOf("image/*")) },
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (customImageUri == null) "Pilih Foto Galeri" else "Ganti Foto",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                    }
-                    if (customImageUri != null) {
-                        TextButton(onClick = { customImageUri = null }) {
-                            Text("Pakai Ikon", color = accentColor, fontSize = 12.sp)
-                        }
-                    }
-                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = name.isNotBlank(),
-                onClick = { onSave(name, selectedIconKey, customImageUri) }
+                onClick = { onSave(name, customImageUri) }
             ) {
                 Text(
                     text = if (isEditMode) "Simpan Perubahan" else "Simpan",
