@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -46,6 +47,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -94,6 +96,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -103,6 +110,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,8 +123,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -211,6 +223,71 @@ private fun formatRemaining(ms: Long): String {
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+}
+
+// =========================
+// Smart Artist / Title Parser
+// =========================
+
+private val YouTubeTagRegex = Regex(
+    pattern = """\s*[(\[](?:official\s*(?:lyric|music)?\s*video|official\s*audio|official\s*visualizer|official|lyric\s*video|lyrics?|visualizer|audio|music\s*video|mv|hd|hq|lirik|video\s*lirik|video\s*resmi|audio\s*resmi|mp3|\d{2,3}\s*kbps)[)\]]""",
+    option = RegexOption.IGNORE_CASE
+)
+
+private val TrailingBitrateRegex = Regex(
+    pattern = """\s*[-–—]\s*(?:128|160|192|256|320)(?:k|kbps)?$""",
+    option = RegexOption.IGNORE_CASE
+)
+
+private val TrailingDashRegex = Regex("""\s*[-–—]\s*$""")
+
+private val MultiSpaceRegex = Regex("""\s{2,}""")
+
+private fun cleanSongTitle(raw: String): String {
+    var cleaned = raw.trim()
+    cleaned = YouTubeTagRegex.replace(cleaned, "")
+    cleaned = TrailingBitrateRegex.replace(cleaned, "")
+    cleaned = MultiSpaceRegex.replace(cleaned, " ")
+    cleaned = TrailingDashRegex.replace(cleaned, "")
+    return cleaned.trim()
+}
+
+private fun parseArtistAndTitle(
+    rawTitle: String,
+    rawArtist: String?
+): Pair<String, String> {
+    val isArtistMissing = rawArtist.isNullOrBlank() ||
+        rawArtist.equals("<unknown>", ignoreCase = true) ||
+        rawArtist.equals("unknown", ignoreCase = true) ||
+        rawArtist.equals("unknown artist", ignoreCase = true)
+
+    val cleanedTitle = cleanSongTitle(rawTitle)
+        .ifBlank { rawTitle.trim().ifBlank { "Tanpa Judul" } }
+
+    if (isArtistMissing) {
+        val separators = listOf(" - ", " – ", " — ")
+        for (sep in separators) {
+            val idx = cleanedTitle.indexOf(sep)
+            if (idx > 0) {
+                val parsedArtist = cleanedTitle.substring(0, idx).trim()
+                val parsedTitle = cleanedTitle.substring(idx + sep.length).trim()
+                if (parsedArtist.isNotEmpty() && parsedTitle.isNotEmpty()) {
+                    return parsedArtist to parsedTitle
+                }
+            }
+        }
+        return "Artis Tidak Diketahui" to cleanedTitle
+    }
+
+    val safeArtist = rawArtist?.trim().orEmpty()
+    val redundantPrefixes = listOf("$safeArtist - ", "$safeArtist – ", "$safeArtist — ")
+    val finalTitle = redundantPrefixes.firstOrNull { prefix ->
+        cleanedTitle.startsWith(prefix, ignoreCase = true) && cleanedTitle.length > prefix.length
+    }?.let { prefix ->
+        cleanedTitle.substring(prefix.length).trim()
+    } ?: cleanedTitle
+
+    return safeArtist to finalTitle
 }
 
 // =========================
@@ -417,15 +494,11 @@ private suspend fun scanDeviceAudio(context: Context): List<SongItem> = withCont
                 }
 
                 val rawTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
-                val title = rawTitle?.takeIf { it.isNotBlank() }
+                val fallbackTitle = rawTitle?.takeIf { it.isNotBlank() }
                     ?: displayName.substringBeforeLast('.').ifBlank { "Tanpa Judul" }
 
                 val rawArtist = if (artistCol >= 0) cursor.getString(artistCol) else null
-                val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") {
-                    "Artis Tidak Diketahui"
-                } else {
-                    rawArtist
-                }
+                val (artist, title) = parseArtistAndTitle(fallbackTitle, rawArtist)
 
                 val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
                 val album = if (rawAlbum.isNullOrBlank() || rawAlbum == "<unknown>") {
@@ -589,6 +662,7 @@ class MainActivity : ComponentActivity() {
 private fun MusicPlayerRoot(mediaController: MediaController?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var themeConfig by remember { mutableStateOf(PrefsStore.loadTheme(context)) }
     val accentColor = remember(themeConfig.accentColorHex) { Color(themeConfig.accentColorHex) }
@@ -922,15 +996,58 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                         onEditPlaylist = { editingPlaylist = openedPlaylist },
                                         onPlaySong = { list, index -> playQueue(list, index) },
                                         onPlayAll = { list -> playQueue(list, 0) },
-                                        onRemoveSong = { songId ->
+                                        onRemoveSong = { removedIndex, removedSong ->
+                                            val targetPlaylistId = openedPlaylist.id
+                                            val originalRawIndex = openedPlaylist.songIds
+                                                .indexOfFirst { it == removedSong.id }
+                                                .takeIf { it >= 0 } ?: removedIndex
+                                            val actualRemoveIndex = if (
+                                                removedIndex in openedPlaylist.songIds.indices &&
+                                                openedPlaylist.songIds[removedIndex] == removedSong.id
+                                            ) {
+                                                removedIndex
+                                            } else {
+                                                originalRawIndex
+                                            }
+
                                             val updated = playlists.map { pl ->
-                                                if (pl.id == openedPlaylist.id) {
-                                                    pl.copy(songIds = pl.songIds.filterNot { it == songId })
+                                                if (pl.id == targetPlaylistId) {
+                                                    val mutableIds = pl.songIds.toMutableList()
+                                                    if (actualRemoveIndex in mutableIds.indices &&
+                                                        mutableIds[actualRemoveIndex] == removedSong.id
+                                                    ) {
+                                                        mutableIds.removeAt(actualRemoveIndex)
+                                                    } else {
+                                                        mutableIds.remove(removedSong.id)
+                                                    }
+                                                    pl.copy(songIds = mutableIds)
                                                 } else {
                                                     pl
                                                 }
                                             }
                                             updatePlaylists(updated)
+
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Dihapus: ${removedSong.title}",
+                                                    actionLabel = "Urungkan",
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    val restored = playlists.map { pl ->
+                                                        if (pl.id == targetPlaylistId) {
+                                                            val mutableIds = pl.songIds.toMutableList()
+                                                            val insertIndex = actualRemoveIndex.coerceIn(0, mutableIds.size)
+                                                            mutableIds.add(insertIndex, removedSong.id)
+                                                            pl.copy(songIds = mutableIds)
+                                                        } else {
+                                                            pl
+                                                        }
+                                                    }
+                                                    updatePlaylists(restored)
+                                                }
+                                            }
                                         },
                                         onDeletePlaylist = {
                                             deleteInternalCoverIfOwned(context, openedPlaylist.customImageUri)
@@ -979,6 +1096,22 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                 onOpenCredits = { showCreditsDialog = true }
                             )
                         }
+                    }
+
+                    // Snackbar Host (misalnya Undo hapus lagu dari playlist)
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = Color(0xFF18181E),
+                            contentColor = Color.White,
+                            actionColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                     }
 
                     // Mini Player Bar
@@ -1769,9 +1902,24 @@ private fun PlaylistDetailView(
     onEditPlaylist: () -> Unit,
     onPlaySong: (List<SongItem>, Int) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
-    onRemoveSong: (Long) -> Unit,
+    onRemoveSong: (index: Int, song: SongItem) -> Unit,
     onDeletePlaylist: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val isScrolled by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val topFadeAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        label = "playlistTopFade"
+    )
+    val bottomFadeAlpha by animateFloatAsState(
+        targetValue = if (listState.canScrollForward) 1f else 0f,
+        label = "playlistBottomFade"
+    )
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Top Action Bar (Kembali, Edit, Hapus)
         Row(
@@ -1807,108 +1955,135 @@ private fun PlaylistDetailView(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = 4.dp,
-                bottom = 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
         ) {
-            // Hero Header bersih (edit playlist hanya lewat ikon pensil di kanan atas)
-            item(key = "playlist_hero_header") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    PlaylistCover(
-                        playlist = playlist,
-                        accentColor = accentColor,
-                        modifier = Modifier.size(204.dp),
-                        cornerRadius = 22.dp,
-                        iconSize = 74.dp,
-                        borderWidth = 1.5.dp
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = playlist.name,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = "${songs.size} lagu",
-                        fontSize = 12.sp,
-                        color = Color(0xFFA1A1AA),
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = { if (songs.isNotEmpty()) onPlayAll(songs) },
-                        enabled = songs.isNotEmpty(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = Color.Black,
-                            disabledContainerColor = Color(0xFF27272A),
-                            disabledContentColor = Color(0xFF71717A)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Putar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-            }
-
-            if (songs.isEmpty()) {
-                item(key = "playlist_empty_state") {
-                    Box(
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        if (size.height > 0f && (topFadeAlpha > 0.01f || bottomFadeAlpha > 0.01f)) {
+                            val topFadeStop = (36.dp.toPx() / size.height).coerceIn(0f, 0.25f)
+                            val bottomFadeStart = (1f - (22.dp.toPx() / size.height)).coerceIn(0.75f, 1f)
+                            val topColor = Color.Black.copy(alpha = 1f - topFadeAlpha)
+                            val bottomColor = Color.Black.copy(alpha = 1f - bottomFadeAlpha)
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to topColor,
+                                    topFadeStop to Color.Black,
+                                    bottomFadeStart to Color.Black,
+                                    1f to bottomColor
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    },
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 4.dp,
+                    bottom = 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Hero Header bersih (edit playlist hanya lewat ikon pensil di kanan atas)
+                item(key = "playlist_hero_header") {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 32.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        PlaylistCover(
+                            playlist = playlist,
+                            accentColor = accentColor,
+                            modifier = Modifier.size(204.dp),
+                            cornerRadius = 22.dp,
+                            iconSize = 74.dp,
+                            borderWidth = 1.5.dp
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
                         Text(
-                            text = "Playlist masih kosong.\nTambahkan lagu dari tab Lagu lewat ikon +.",
-                            color = Color(0xFF71717A),
-                            fontSize = 14.sp,
+                            text = playlist.name,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = "${songs.size} lagu",
+                            fontSize = 12.sp,
+                            color = Color(0xFFA1A1AA),
                             textAlign = TextAlign.Center
                         )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Button(
+                            onClick = { if (songs.isNotEmpty()) onPlayAll(songs) },
+                            enabled = songs.isNotEmpty(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = Color.Black,
+                                disabledContainerColor = Color(0xFF27272A),
+                                disabledContentColor = Color(0xFF71717A)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Putar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
-            } else {
-                itemsIndexed(songs, key = { _, item -> item.id }) { index, song ->
-                    SongRow(
-                        song = song,
-                        isCurrent = song.id == currentSongId,
-                        isPlaying = isPlaying && song.id == currentSongId,
-                        accentColor = accentColor,
-                        onClick = { onPlaySong(songs, index) },
-                        trailingIcon = Icons.Rounded.Close,
-                        onTrailingClick = { onRemoveSong(song.id) }
-                    )
+
+                if (songs.isEmpty()) {
+                    item(key = "playlist_empty_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Playlist masih kosong.\nTambahkan lagu dari tab Lagu lewat ikon +.",
+                                color = Color(0xFF71717A),
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(songs, key = { _, item -> item.id }) { index, song ->
+                        SongRow(
+                            song = song,
+                            isCurrent = song.id == currentSongId,
+                            isPlaying = isPlaying && song.id == currentSongId,
+                            accentColor = accentColor,
+                            onClick = { onPlaySong(songs, index) },
+                            trailingIcon = Icons.Rounded.Close,
+                            onTrailingClick = { onRemoveSong(index, song) }
+                        )
+                    }
                 }
             }
         }
