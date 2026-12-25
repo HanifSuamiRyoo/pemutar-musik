@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,10 +23,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +58,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
@@ -67,6 +71,8 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -81,10 +87,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -161,6 +170,52 @@ import java.util.Locale
 import java.util.UUID
 
 // =========================
+// Tautan Konfigurasi (Edit di sini!)
+// =========================
+
+private const val GITHUB_PROFILE_URL = "https://github.com/HanifSuamiRyoo"
+private const val BUG_REPORT_URL = "https://github.com/HanifSuamiRyoo/pemutar-musik/issues"
+// Isi dengan link Trakteer / Saweria kamu (misal: "https://trakteer.id/usernamekamu")
+private const val SUPPORT_URL = ""
+
+private fun openExternalUrl(
+    context: Context,
+    url: String,
+    emptyMessage: String = "Tautan belum diatur"
+) {
+    val trimmed = url.trim()
+    if (trimmed.isBlank()) {
+        Toast.makeText(context, emptyMessage, Toast.LENGTH_SHORT).show()
+        return
+    }
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(context, "Tidak dapat membuka tautan", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun getAppVersionName(context: Context): String {
+    return try {
+        val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }
+        pInfo.versionName?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    } catch (_: Exception) {
+        "1.0.0"
+    }
+}
+
+// =========================
 // Data Models
 // =========================
 
@@ -176,6 +231,11 @@ data class SongItem(
     val folderName: String,
     val format: String,
     val dateAdded: Long
+)
+
+data class SongOverride(
+    val title: String,
+    val artist: String
 )
 
 data class PlaylistItem(
@@ -298,6 +358,7 @@ private object PrefsStore {
     private const val PREFS_NAME = "pemutar_musik_prefs"
     private const val KEY_PLAYLISTS = "playlists_json"
     private const val KEY_HIDDEN_FOLDERS = "hidden_folders"
+    private const val KEY_SONG_OVERRIDES = "song_overrides_json"
     private const val KEY_WALLPAPER_URI = "wallpaper_uri"
     private const val KEY_BLUR_DP = "blur_dp"
     private const val KEY_DIM_ALPHA = "dim_alpha"
@@ -350,6 +411,39 @@ private object PrefsStore {
             arr.put(obj)
         }
         prefs(context).edit().putString(KEY_PLAYLISTS, arr.toString()).apply()
+    }
+
+    fun loadSongOverrides(context: Context): Map<Long, SongOverride> {
+        val raw = prefs(context).getString(KEY_SONG_OVERRIDES, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<Long, SongOverride>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val songId = key.toLongOrNull() ?: continue
+                val entry = obj.optJSONObject(key) ?: continue
+                val title = entry.optString("title", "").trim()
+                val artist = entry.optString("artist", "").trim()
+                if (title.isNotEmpty() && artist.isNotEmpty()) {
+                    map[songId] = SongOverride(title = title, artist = artist)
+                }
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveSongOverrides(context: Context, overrides: Map<Long, SongOverride>) {
+        val obj = JSONObject()
+        overrides.forEach { (id, override) ->
+            val entry = JSONObject()
+            entry.put("title", override.title)
+            entry.put("artist", override.artist)
+            obj.put(id.toString(), entry)
+        }
+        prefs(context).edit().putString(KEY_SONG_OVERRIDES, obj.toString()).apply()
     }
 
     fun loadHiddenFolders(context: Context): Set<String> {
@@ -663,6 +757,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val appVersion = remember(context) { getAppVersionName(context) }
 
     var themeConfig by remember { mutableStateOf(PrefsStore.loadTheme(context)) }
     val accentColor = remember(themeConfig.accentColorHex) { Color(themeConfig.accentColorHex) }
@@ -685,6 +780,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
     MaterialTheme(colorScheme = colorScheme) {
         var permissionGranted by remember { mutableStateOf(hasAudioPermission(context)) }
         var allSongs by remember { mutableStateOf<List<SongItem>>(emptyList()) }
+        var songOverrides by remember { mutableStateOf(PrefsStore.loadSongOverrides(context)) }
         var isScanning by remember { mutableStateOf(false) }
         var scanTrigger by remember { mutableIntStateOf(0) }
 
@@ -699,6 +795,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
         var activePlaylistId by remember { mutableStateOf<String?>(null) }
         var showCreatePlaylistDialog by remember { mutableStateOf(false) }
         var editingPlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
+        var editingSong by remember { mutableStateOf<SongItem?>(null) }
         var songForPlaylistDialog by remember { mutableStateOf<SongItem?>(null) }
         var showNowPlaying by remember { mutableStateOf(false) }
         var showCreditsDialog by remember { mutableStateOf(false) }
@@ -819,14 +916,25 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
             }
         }
 
-        // Derived data
-        val songById = remember(allSongs) { allSongs.associateBy { it.id } }
+        // Derived data (termasuk custom override Judul & Artis per lagu)
+        val rawSongById = remember(allSongs) { allSongs.associateBy { it.id } }
+        val resolvedSongs = remember(allSongs, songOverrides) {
+            allSongs.map { song ->
+                val override = songOverrides[song.id]
+                if (override != null) {
+                    song.copy(title = override.title, artist = override.artist)
+                } else {
+                    song
+                }
+            }
+        }
+        val songById = remember(resolvedSongs) { resolvedSongs.associateBy { it.id } }
         val currentSong = remember(currentSongId, songById) {
             currentSongId?.let { songById[it] }
         }
 
-        val visibleSongs = remember(allSongs, hiddenFolders, searchQuery, sortMode) {
-            val filtered = allSongs.filter { song ->
+        val visibleSongs = remember(resolvedSongs, hiddenFolders, searchQuery, sortMode) {
+            val filtered = resolvedSongs.filter { song ->
                 song.folderPath !in hiddenFolders &&
                     (searchQuery.isBlank() ||
                         song.title.contains(searchQuery, ignoreCase = true) ||
@@ -840,8 +948,8 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
             }
         }
 
-        val folderGroups = remember(allSongs) {
-            allSongs.groupBy { it.folderPath }
+        val folderGroups = remember(resolvedSongs) {
+            resolvedSongs.groupBy { it.folderPath }
                 .entries
                 .sortedBy { it.value.firstOrNull()?.folderName?.lowercase(Locale.US) ?: "" }
                 .map { it.key to it.value }
@@ -864,6 +972,33 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
         fun updatePlaylists(updated: List<PlaylistItem>) {
             playlists = updated
             PrefsStore.savePlaylists(context, updated)
+        }
+
+        fun updateSongOverrides(updated: Map<Long, SongOverride>) {
+            songOverrides = updated
+            PrefsStore.saveSongOverrides(context, updated)
+        }
+
+        fun swapSongTitleAndArtist(song: SongItem) {
+            val previousOverride = songOverrides[song.id]
+            val swapped = SongOverride(title = song.artist, artist = song.title)
+            updateSongOverrides(songOverrides + (song.id to swapped))
+
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val res = snackbarHostState.showSnackbar(
+                    message = "Ditukar: ${swapped.title} — ${swapped.artist}",
+                    actionLabel = "Urungkan",
+                    duration = SnackbarDuration.Short
+                )
+                if (res == SnackbarResult.ActionPerformed) {
+                    if (previousOverride != null) {
+                        updateSongOverrides(songOverrides + (song.id to previousOverride))
+                    } else {
+                        updateSongOverrides(songOverrides - song.id)
+                    }
+                }
+            }
         }
 
         fun toggleFolderHidden(folderPath: String) {
@@ -980,7 +1115,9 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                     }
                                 },
                                 onSongClick = { index -> playQueue(visibleSongs, index) },
-                                onAddToPlaylist = { songForPlaylistDialog = it }
+                                onAddToPlaylist = { songForPlaylistDialog = it },
+                                onSwapSong = { swapSongTitleAndArtist(it) },
+                                onEditSong = { editingSong = it }
                             )
 
                             MainTab.PLAYLISTS -> {
@@ -995,6 +1132,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                         onBack = { activePlaylistId = null },
                                         onEditPlaylist = { editingPlaylist = openedPlaylist },
                                         onPlaySong = { list, index -> playQueue(list, index) },
+                                        onLongClickSong = { editingSong = it },
                                         onPlayAll = { list -> playQueue(list, 0) },
                                         onRemoveSong = { removedIndex, removedSong ->
                                             val targetPlaylistId = openedPlaylist.id
@@ -1087,6 +1225,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
 
                             MainTab.THEME -> ThemeTab(
                                 config = themeConfig,
+                                appVersion = appVersion,
                                 accentColor = accentColor,
                                 onPickWallpaper = { wallpaperPickerLauncher.launch(arrayOf("image/*")) },
                                 onClearWallpaper = { updateTheme(themeConfig.copy(wallpaperPath = null)) },
@@ -1098,7 +1237,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                         }
                     }
 
-                    // Snackbar Host (misalnya Undo hapus lagu dari playlist)
+                    // Snackbar Host (Undo hapus lagu dari playlist / tukar judul)
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
@@ -1236,6 +1375,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                             }
                         },
                         onOpenPlaylistPicker = { songForPlaylistDialog = song },
+                        onEditSong = { editingSong = song },
                         onOpenSleepTimer = { showSleepTimerDialog = true },
                         onOpenCredits = { showCreditsDialog = true }
                     )
@@ -1312,6 +1452,38 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                 )
             }
 
+            editingSong?.let { targetSong ->
+                val rawSong = rawSongById[targetSong.id]
+                EditSongInfoDialog(
+                    song = targetSong,
+                    originalSong = rawSong,
+                    hasOverride = songOverrides.containsKey(targetSong.id),
+                    accentColor = accentColor,
+                    onDismiss = { editingSong = null },
+                    onSave = { newTitle, newArtist ->
+                        val cleanedTitle = newTitle.trim()
+                        val cleanedArtist = newArtist.trim()
+                        if (cleanedTitle.isNotEmpty() && cleanedArtist.isNotEmpty()) {
+                            updateSongOverrides(
+                                songOverrides + (
+                                    targetSong.id to SongOverride(
+                                        title = cleanedTitle,
+                                        artist = cleanedArtist
+                                    )
+                                )
+                            )
+                            Toast.makeText(context, "Info lagu disimpan", Toast.LENGTH_SHORT).show()
+                        }
+                        editingSong = null
+                    },
+                    onReset = {
+                        updateSongOverrides(songOverrides - targetSong.id)
+                        Toast.makeText(context, "Info lagu dikembalikan ke asli", Toast.LENGTH_SHORT).show()
+                        editingSong = null
+                    }
+                )
+            }
+
             songForPlaylistDialog?.let { targetSong ->
                 AddToPlaylistDialog(
                     song = targetSong,
@@ -1353,6 +1525,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
 
             if (showCreditsDialog) {
                 CreditsDialog(
+                    appVersion = appVersion,
                     accentColor = accentColor,
                     onDismiss = { showCreditsDialog = false }
                 )
@@ -1510,7 +1683,9 @@ private fun SongsTab(
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onSongClick: (Int) -> Unit,
-    onAddToPlaylist: (SongItem) -> Unit
+    onAddToPlaylist: (SongItem) -> Unit,
+    onSwapSong: (SongItem) -> Unit,
+    onEditSong: (SongItem) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LazyRow(
@@ -1566,18 +1741,82 @@ private fun SongsTab(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 itemsIndexed(songs, key = { _, item -> item.id }) { index, song ->
+                    var menuExpanded by remember { mutableStateOf(false) }
+
                     SongRow(
                         song = song,
                         isCurrent = song.id == currentSongId,
                         isPlaying = isPlaying && song.id == currentSongId,
                         accentColor = accentColor,
                         onClick = { onSongClick(index) },
-                        trailingIcon = Icons.Rounded.PlaylistAdd,
-                        onTrailingClick = { onAddToPlaylist(song) }
+                        onLongClick = { onEditSong(song) },
+                        trailingContent = {
+                            Box {
+                                IconButton(onClick = { menuExpanded = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "Opsi Lagu",
+                                        tint = Color(0xFFA1A1AA),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    modifier = Modifier.background(Color(0xFF18181E))
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Tambah ke Playlist", color = Color.White, fontSize = 13.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlaylistAdd,
+                                                contentDescription = null,
+                                                tint = accentColor,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onAddToPlaylist(song)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Tukar Judul ↔ Artis", color = Color.White, fontSize = 13.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SwapVert,
+                                                contentDescription = null,
+                                                tint = Color(0xFFD4D4D8),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onSwapSong(song)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Edit Info Lagu", color = Color.White, fontSize = 13.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = null,
+                                                tint = Color(0xFFD4D4D8),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onEditSong(song)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -1616,7 +1855,8 @@ private fun ActionChipButton(
             text = label,
             color = contentColor,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
         )
     }
 }
@@ -1659,6 +1899,7 @@ private fun AlbumArtThumb(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongRow(
     song: SongItem,
@@ -1666,8 +1907,8 @@ private fun SongRow(
     isPlaying: Boolean,
     accentColor: Color,
     onClick: () -> Unit,
-    trailingIcon: ImageVector,
-    onTrailingClick: () -> Unit
+    onLongClick: (() -> Unit)? = null,
+    trailingContent: @Composable () -> Unit
 ) {
     val rowShape = RoundedCornerShape(14.dp)
     Row(
@@ -1683,7 +1924,10 @@ private fun SongRow(
                 color = if (isCurrent) accentColor.copy(alpha = 0.45f) else Color(0xFF1F1F26),
                 shape = rowShape
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1734,14 +1978,7 @@ private fun SongRow(
                 )
             }
         }
-        IconButton(onClick = onTrailingClick) {
-            Icon(
-                imageVector = trailingIcon,
-                contentDescription = "Aksi",
-                tint = Color(0xFFA1A1AA),
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        trailingContent()
     }
 }
 
@@ -1901,6 +2138,7 @@ private fun PlaylistDetailView(
     onBack: () -> Unit,
     onEditPlaylist: () -> Unit,
     onPlaySong: (List<SongItem>, Int) -> Unit,
+    onLongClickSong: (SongItem) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
     onRemoveSong: (index: Int, song: SongItem) -> Unit,
     onDeletePlaylist: () -> Unit
@@ -2065,7 +2303,7 @@ private fun PlaylistDetailView(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Playlist masih kosong.\nTambahkan lagu dari tab Lagu lewat ikon +.",
+                                text = "Playlist masih kosong.\nTambahkan lagu dari tab Lagu lewat menu ⋮.",
                                 color = Color(0xFF71717A),
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center
@@ -2073,15 +2311,24 @@ private fun PlaylistDetailView(
                         }
                     }
                 } else {
-                    itemsIndexed(songs, key = { _, item -> item.id }) { index, song ->
+                    itemsIndexed(songs, key = { index, item -> "${item.id}_$index" }) { index, song ->
                         SongRow(
                             song = song,
                             isCurrent = song.id == currentSongId,
                             isPlaying = isPlaying && song.id == currentSongId,
                             accentColor = accentColor,
                             onClick = { onPlaySong(songs, index) },
-                            trailingIcon = Icons.Rounded.Close,
-                            onTrailingClick = { onRemoveSong(index, song) }
+                            onLongClick = { onLongClickSong(song) },
+                            trailingContent = {
+                                IconButton(onClick = { onRemoveSong(index, song) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Hapus dari Playlist",
+                                        tint = Color(0xFFA1A1AA),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         )
                     }
                 }
@@ -2185,6 +2432,7 @@ private fun FoldersTab(
 @Composable
 private fun ThemeTab(
     config: ThemeConfig,
+    appVersion: String,
     accentColor: Color,
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit,
@@ -2207,951 +2455,3 @@ private fun ThemeTab(
                     .border(1.dp, Color(0xFF27272A), cardShape)
                     .padding(16.dp)
             ) {
-                Text("Warna Aksen", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                Spacer(modifier = Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(AccentPresets) { preset ->
-                        val color = Color(preset.hex)
-                        val selected = preset.hex == config.accentColorHex
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) Color.White else Color(0xFF3F3F46),
-                                        shape = CircleShape
-                                    )
-                                    .clickable { onAccentChange(preset.hex) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = preset.name.substringBefore(' '),
-                                fontSize = 10.sp,
-                                color = if (selected) Color.White else Color(0xFF71717A)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Color(0xFF121217).copy(alpha = 0.88f))
-                    .border(1.dp, Color(0xFF27272A), cardShape)
-                    .padding(16.dp)
-            ) {
-                Text("Wallpaper Latar", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (config.wallpaperPath == null) "Mode OLED Hitam Polos" else "Wallpaper kustom aktif",
-                    fontSize = 12.sp,
-                    color = Color(0xFFA1A1AA)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = onPickWallpaper,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = Color.Black
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pilih Foto")
-                    }
-                    if (config.wallpaperPath != null) {
-                        OutlinedButton(
-                            onClick = onClearWallpaper,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Reset Hitam", color = Color.White)
-                        }
-                    }
-                }
-
-                if (config.wallpaperPath != null) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Efek Blur: ${config.blurRadius.toInt()} dp",
-                        fontSize = 12.sp,
-                        color = Color(0xFFD4D4D8)
-                    )
-                    Slider(
-                        value = config.blurRadius,
-                        onValueChange = onBlurChange,
-                        valueRange = 0f..24f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = accentColor,
-                            activeTrackColor = accentColor,
-                            inactiveTrackColor = Color(0xFF27272A)
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Kegelapan Latar: ${(config.dimAlpha * 100).toInt()}%",
-                        fontSize = 12.sp,
-                        color = Color(0xFFD4D4D8)
-                    )
-                    Slider(
-                        value = config.dimAlpha,
-                        onValueChange = onDimChange,
-                        valueRange = 0.25f..0.92f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = accentColor,
-                            activeTrackColor = accentColor,
-                            inactiveTrackColor = Color(0xFF27272A)
-                        )
-                    )
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Color(0xFF121217).copy(alpha = 0.88f))
-                    .border(1.dp, accentColor.copy(alpha = 0.4f), cardShape)
-                    .clickable(onClick = onOpenCredits)
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Kredit Aplikasi",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Hanif & Abyy • Media3 Offline Player",
-                        fontSize = 12.sp,
-                        color = Color(0xFFA1A1AA)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniPlayerBar(
-    song: SongItem,
-    isPlaying: Boolean,
-    progress: Float,
-    accentColor: Color,
-    onClick: () -> Unit,
-    onPlayPause: () -> Unit,
-    onNext: () -> Unit
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(shape)
-            .background(Color(0xFF131319).copy(alpha = 0.96f))
-            .border(1.dp, Color(0xFF2C2C35), shape)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AlbumArtThumb(
-                uri = song.albumArtUri,
-                accentColor = accentColor,
-                modifier = Modifier.size(42.dp),
-                cornerRadius = 10
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = song.title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = song.artist,
-                    fontSize = 11.sp,
-                    color = Color(0xFFA1A1AA),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onPlayPause) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Putar/Jeda",
-                    tint = accentColor
-                )
-            }
-            IconButton(onClick = onNext) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Berikutnya",
-                    tint = Color.White
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(Color(0xFF27272A))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                    .height(2.dp)
-                    .background(accentColor)
-            )
-        }
-    }
-}
-
-@Composable
-private fun NowPlayingOverlay(
-    song: SongItem,
-    wallpaperPath: String?,
-    blurRadius: Float,
-    isPlaying: Boolean,
-    positionMs: Long,
-    durationMs: Long,
-    shuffleEnabled: Boolean,
-    repeatMode: Int,
-    sleepRemainingMs: Long,
-    accentColor: Color,
-    onDismiss: () -> Unit,
-    onPlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
-    onOpenPlaylistPicker: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
-    onOpenCredits: () -> Unit
-) {
-    val context = LocalContext.current
-    var isDraggingSlider by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-
-    val safeDuration = durationMs.coerceAtLeast(1L)
-    val sliderValue = if (isDraggingSlider) {
-        dragFraction
-    } else {
-        (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    }
-
-    val artworkShape = RoundedCornerShape(24.dp)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF000000))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
-    ) {
-        // Blurred backdrop from album art or custom wallpaper
-        val backdropUri = song.albumArtUri ?: wallpaperPath?.let { Uri.parse(it) }
-        if (backdropUri != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(backdropUri)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(blurRadius.coerceAtLeast(14f).dp)
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.65f),
-                            Color.Black.copy(alpha = 0.85f),
-                            Color(0xFF050507).copy(alpha = 0.96f)
-                        )
-                    )
-                )
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Top controls row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Tutup",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "SEDANG DIPUTAR",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accentColor,
-                        letterSpacing = 1.2.sp
-                    )
-                    Text(
-                        text = if (sleepRemainingMs > 0L) {
-                            "${song.format} • Tidur ${formatRemaining(sleepRemainingMs)}"
-                        } else {
-                            song.format
-                        },
-                        fontSize = 11.sp,
-                        color = Color(0xFFA1A1AA)
-                    )
-                }
-
-                IconButton(onClick = onOpenCredits) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = "Kredit",
-                        tint = Color(0xFFD4D4D8)
-                    )
-                }
-            }
-
-            // Artwork container scales safely so bottom controls never overlap
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val maxW = maxWidth * 0.84f
-                val maxH = maxHeight * 0.92f
-                val artSize = if (maxW < maxH) maxW else maxH
-
-                Box(
-                    modifier = Modifier
-                        .size(artSize)
-                        .clip(artworkShape)
-                        .background(Color(0xFF141419))
-                        .border(1.5.dp, Color(0xFF3A3A46), artworkShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Album,
-                        contentDescription = null,
-                        tint = accentColor.copy(alpha = 0.65f),
-                        modifier = Modifier.size(92.dp)
-                    )
-                    if (song.albumArtUri != null) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(song.albumArtUri)
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = song.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(artworkShape)
-                        )
-                    }
-                }
-            }
-
-            // Song metadata
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start
-            ) {
-                Text(
-                    text = song.title,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${song.artist} • ${song.album}",
-                    fontSize = 14.sp,
-                    color = Color(0xFFA1A1AA),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Seekbar
-            Slider(
-                value = sliderValue,
-                onValueChange = { fraction ->
-                    isDraggingSlider = true
-                    dragFraction = fraction
-                },
-                onValueChangeFinished = {
-                    val target = (dragFraction * safeDuration).toLong()
-                    isDraggingSlider = false
-                    onSeek(target)
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = accentColor,
-                    activeTrackColor = accentColor,
-                    inactiveTrackColor = Color(0xFF2E2E38)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val displayedPos = if (isDraggingSlider) {
-                    (dragFraction * safeDuration).toLong()
-                } else {
-                    positionMs
-                }
-                Text(
-                    text = formatDuration(displayedPos),
-                    fontSize = 12.sp,
-                    color = Color(0xFFA1A1AA)
-                )
-                Text(
-                    text = formatDuration(safeDuration),
-                    fontSize = 12.sp,
-                    color = Color(0xFFA1A1AA)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Playback controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                IconButton(onClick = onToggleShuffle) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Acak",
-                        tint = if (shuffleEnabled) accentColor else Color(0xFF71717A),
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                IconButton(onClick = onPrevious, modifier = Modifier.size(52.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Sebelumnya",
-                        tint = Color.White,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(68.dp)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                        .clickable(onClick = onPlayPause),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Putar/Jeda",
-                        tint = Color.Black,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-
-                IconButton(onClick = onNext, modifier = Modifier.size(52.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Berikutnya",
-                        tint = Color.White,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-
-                IconButton(onClick = onCycleRepeat) {
-                    val repeatIcon = if (repeatMode == Player.REPEAT_MODE_ONE) {
-                        Icons.Rounded.RepeatOne
-                    } else {
-                        Icons.Rounded.Repeat
-                    }
-                    Icon(
-                        imageVector = repeatIcon,
-                        contentDescription = "Ulangi",
-                        tint = if (repeatMode == Player.REPEAT_MODE_OFF) Color(0xFF71717A) else accentColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Secondary actions
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                ActionChipButton(
-                    label = "Playlist",
-                    icon = Icons.Rounded.PlaylistAdd,
-                    containerColor = Color(0xFF18181E),
-                    contentColor = Color.White,
-                    borderColor = Color(0xFF2C2C35),
-                    onClick = onOpenPlaylistPicker
-                )
-                ActionChipButton(
-                    label = if (sleepRemainingMs > 0L) formatRemaining(sleepRemainingMs) else "Timer Tidur",
-                    icon = Icons.Rounded.Timer,
-                    containerColor = if (sleepRemainingMs > 0L) accentColor.copy(alpha = 0.2f) else Color(0xFF18181E),
-                    contentColor = if (sleepRemainingMs > 0L) accentColor else Color.White,
-                    borderColor = if (sleepRemainingMs > 0L) accentColor.copy(alpha = 0.5f) else Color(0xFF2C2C35),
-                    onClick = onOpenSleepTimer
-                )
-            }
-        }
-    }
-}
-
-// =========================
-// Dialogs
-// =========================
-
-@Composable
-private fun PlaylistEditorDialog(
-    initialPlaylist: PlaylistItem?,
-    accentColor: Color,
-    onDismiss: () -> Unit,
-    onSave: (name: String, customUri: String?) -> Unit
-) {
-    val context = LocalContext.current
-    val isEditMode = initialPlaylist != null
-    var name by remember(initialPlaylist?.id) { mutableStateOf(initialPlaylist?.name ?: "") }
-    var customImageUri by remember(initialPlaylist?.id) {
-        mutableStateOf(initialPlaylist?.customImageUri)
-    }
-
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            takePersistableReadPermission(context, uri)
-            customImageUri = uri.toString()
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14141A),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFD4D4D8),
-        title = {
-            Text(
-                text = if (isEditMode) "Edit Playlist" else "Buat Playlist Baru",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Satu pintu pilih/ganti foto: langsung ketuk kotak preview cover
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(132.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF1A1A22))
-                            .border(1.5.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                            .clickable { imagePicker.launch(arrayOf("image/*")) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        if (!customImageUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(Uri.parse(customImageUri))
-                                    .crossfade(true)
-                                    .build(),
-                                contentDescription = "Preview Cover Playlist",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(18.dp))
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .clickable { customImageUri = null }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Hapus Foto",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(6.dp)
-                                .size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhotoCamera,
-                                    contentDescription = "Pilih Foto",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nama playlist") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = Color(0xFF3F3F46),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        cursorColor = accentColor
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank(),
-                onClick = { onSave(name, customImageUri) }
-            ) {
-                Text(
-                    text = if (isEditMode) "Simpan Perubahan" else "Simpan",
-                    color = if (name.isNotBlank()) accentColor else Color(0xFF52525B)
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = Color(0xFFA1A1AA))
-            }
-        }
-    )
-}
-
-@Composable
-private fun AddToPlaylistDialog(
-    song: SongItem,
-    playlists: List<PlaylistItem>,
-    accentColor: Color,
-    onDismiss: () -> Unit,
-    onSelectPlaylist: (PlaylistItem) -> Unit,
-    onCreateNew: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14141A),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFD4D4D8),
-        title = {
-            Text(
-                text = "Tambah ke Playlist",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = song.title,
-                    fontSize = 13.sp,
-                    color = accentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (playlists.isEmpty()) {
-                    Text(
-                        text = "Belum ada playlist. Buat satu dulu yuk!",
-                        fontSize = 13.sp,
-                        color = Color(0xFFA1A1AA)
-                    )
-                } else {
-                    playlists.forEach { pl ->
-                        val shape = RoundedCornerShape(12.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(Color(0xFF1C1C24))
-                                .border(1.dp, Color(0xFF2E2E38), shape)
-                                .clickable { onSelectPlaylist(pl) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PlaylistCover(
-                                playlist = pl,
-                                accentColor = accentColor,
-                                modifier = Modifier.size(34.dp),
-                                cornerRadius = 8.dp,
-                                iconSize = 18.dp
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = pl.name,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (song.id in pl.songIds) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Sudah ada",
-                                    tint = accentColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onCreateNew) {
-                Text("Playlist Baru", color = accentColor)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Tutup", color = Color(0xFFA1A1AA))
-            }
-        }
-    )
-}
-
-@Composable
-private fun SleepTimerDialog(
-    remainingMs: Long,
-    accentColor: Color,
-    onDismiss: () -> Unit,
-    onSelectMinutes: (Int) -> Unit
-) {
-    val options = listOf(0 to "Matikan", 10 to "10 menit", 15 to "15 menit", 30 to "30 menit", 45 to "45 menit", 60 to "60 menit")
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14141A),
-        titleContentColor = Color.White,
-        title = { Text("Timer Tidur", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (remainingMs > 0L) {
-                    Text(
-                        text = "Sisa waktu: ${formatRemaining(remainingMs)}",
-                        color = accentColor,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    )
-                }
-                options.forEach { (minutes, label) ->
-                    val shape = RoundedCornerShape(10.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shape)
-                            .background(Color(0xFF1C1C24))
-                            .clickable { onSelectMinutes(minutes) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(label, color = Color.White, fontSize = 14.sp)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Tutup", color = Color(0xFFA1A1AA))
-            }
-        }
-    )
-}
-
-@Composable
-private fun CreditsDialog(
-    accentColor: Color,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111116),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFD4D4D8),
-        title = {
-            Text(
-                text = "Kredit Aplikasi",
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(
-                            painter = painterResource(id = R.drawable.avatar_hanif),
-                            contentDescription = "Foto Hanif",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, accentColor, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Hanif", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
-                        Text("Creator", color = Color(0xFFA1A1AA), fontSize = 11.sp)
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(
-                            painter = painterResource(id = R.drawable.avatar_abyy),
-                            contentDescription = "Foto Abyy",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, accentColor, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Abyy", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
-                        Text("Partner Dev", color = Color(0xFFA1A1AA), fontSize = 11.sp)
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF191921),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "Pemutar Musik Offline",
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            fontSize = 13.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Kotlin • Jetpack Compose • Media3 ExoPlayer",
-                            color = Color(0xFFA1A1AA),
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Tutup", color = accentColor)
-            }
-        }
-    )
-}
