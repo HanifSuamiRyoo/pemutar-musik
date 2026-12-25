@@ -169,8 +169,7 @@ import java.util.UUID
 private object AppLinks {
     const val GITHUB_PROFILE = "https://github.com/HanifSuamiRyoo"
     const val GITHUB_ISSUES = "https://github.com/HanifSuamiRyoo/pemutar-musik/issues/new"
-    // Ganti USERNAME_KAMU dengan username Trakteer/Saweria kamu nanti
-    const val SUPPORT_URL = "https://trakteer.id/USERNAME_KAMU"
+    const val SUPPORT_URL = "https://trakteer.id/wtfjjdzewsmgrjlquktv"
 }
 
 private fun getAppVersionName(context: Context): String {
@@ -3393,13 +3392,14 @@ private fun CreditsDialog(
                         name = "Abyy",
                         role = "Partner Dev",
                         accentColor = accentColor,
-                        onClick = {
-                            Toast.makeText(
-                                context,
-                                "Jangan cuma nge-tap aku doang, lagunya diputer dong Hanif~ 💙😝",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+                       onClick = {
+    val pesan = listOf(
+        "Hayo ngapain nyentuh-nyentuh? Malu tau ditap-tap terus 😳💙",
+        "Jangan cuma di-tap, tombol Dukung di bawah juga boleh di-tap lho~ 🍧😉",
+        "Selamat menikmati lagu favoritmu! ✨🎵"
+    ).random()
+    Toast.makeText(context, pesan, Toast.LENGTH_SHORT).show()
+}
                     )
                 }
 
@@ -3456,7 +3456,7 @@ private fun CreditsDialog(
                         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                     ) {
-                        Text("☕ Dukung", color = accentColor, fontSize = 12.sp, maxLines = 1)
+                        Text("🍧 Dukung", color = accentColor, fontSize = 12.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { openExternalUrl(context, AppLinks.GITHUB_ISSUES) },
