@@ -1267,6 +1267,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                         currentSong?.let { song ->
                             MiniPlayerBar(
                                 song = song,
+                                isGlass = isGlassMode,
                                 isPlaying = isPlaying,
                                 progress = if (durationMs > 0L) {
                                     (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -2375,8 +2376,7 @@ private fun ThemeTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .background(Color(0xFF121217).copy(alpha = 0.88f))
-                    .border(1.dp, Color(0xFF27272A), cardShape)
+                    .themedCard(isGlass = isGlass, cornerRadius = 16.dp, accentColor = accentColor)
                     .padding(16.dp)
             ) {
                 Text("Warna Aksen", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -2425,8 +2425,7 @@ private fun ThemeTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .background(Color(0xFF121217).copy(alpha = 0.88f))
-                    .border(1.dp, Color(0xFF27272A), cardShape)
+                    .themedCard(isGlass = isGlass, cornerRadius = 16.dp, accentColor = accentColor)
                     .padding(16.dp)
             ) {
                 Text("Wallpaper Latar", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -2502,8 +2501,7 @@ private fun ThemeTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .background(Color(0xFF121217).copy(alpha = 0.88f))
-                    .border(1.dp, accentColor.copy(alpha = 0.4f), cardShape)
+                    .themedCard(isGlass = isGlass, cornerRadius = 16.dp, accentColor = accentColor)
                     .clickable(onClick = onOpenCredits)
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -2536,6 +2534,7 @@ private fun ThemeTab(
 @Composable
 private fun MiniPlayerBar(
     song: SongItem,
+    isGlass: Boolean,
     isPlaying: Boolean,
     progress: Float,
     accentColor: Color,
@@ -2549,8 +2548,7 @@ private fun MiniPlayerBar(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .clip(shape)
-            .background(Color(0xFF131319).copy(alpha = 0.96f))
-            .border(1.dp, Color(0xFF2C2C35), shape)
+            .themedCard(isGlass = isGlass, cornerRadius = 16.dp, accentColor = accentColor)
             .clickable(onClick = onClick)
     ) {
         Row(
