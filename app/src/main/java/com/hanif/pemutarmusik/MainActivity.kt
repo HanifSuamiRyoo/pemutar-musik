@@ -900,7 +900,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
         }
 
         // Position polling loop
-        LaunchedEffect(mediaController, isPlaying, currentSongId) {
+        LaunchedEffect(mediaController, isPlaying, currentSongId, showNowPlaying) {
             while (mediaController != null && (isPlaying || showNowPlaying)) {
                 positionMs = mediaController.currentPosition.coerceAtLeast(0L)
                 val dur = mediaController.duration
@@ -1310,6 +1310,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                 currentSong?.let { song ->
                     NowPlayingOverlay(
                         song = song,
+                        isGlass = isGlassMode,
                         wallpaperPath = themeConfig.wallpaperPath,
                         blurRadius = themeConfig.blurRadius,
                         isPlaying = isPlaying,
@@ -2613,6 +2614,7 @@ private fun MiniPlayerBar(
 @Composable
 private fun NowPlayingOverlay(
     song: SongItem,
+    isGlass: Boolean,
     wallpaperPath: String?,
     blurRadius: Float,
     isPlaying: Boolean,
@@ -2635,8 +2637,22 @@ private fun NowPlayingOverlay(
     onOpenCredits: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var showLyricsEditor by remember(song.id) { mutableStateOf(false) }
+    var rawLrc by remember(song.id) { mutableStateOf("") }
+
+    LaunchedEffect(song.id) {
+        rawLrc = withContext(Dispatchers.IO) {
+            LyricsStore.load(context, song.id).orEmpty()
+        }
+    }
+
+    BackHandler(enabled = showLyrics && !showLyricsEditor) {
+        showLyrics = false
+    }
 
     val safeDuration = durationMs.coerceAtLeast(1L)
     val sliderValue = if (isDraggingSlider) {
@@ -2743,60 +2759,102 @@ private fun NowPlayingOverlay(
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val maxW = maxWidth * 0.84f
-                val maxH = maxHeight * 0.92f
-                val artSize = if (maxW < maxH) maxW else maxH
-
-                Box(
-                    modifier = Modifier
-                        .size(artSize)
-                        .clip(artworkShape)
-                        .background(Color(0xFF141419))
-                        .border(1.5.dp, Color(0xFF3A3A46), artworkShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Album,
-                        contentDescription = null,
-                        tint = accentColor.copy(alpha = 0.65f),
-                        modifier = Modifier.size(92.dp)
+                if (showLyrics) {
+                    SyncedLyricsView(
+                        isGlass = isGlass,
+                        rawLrc = rawLrc,
+                        positionMs = positionMs,
+                        accentColor = accentColor,
+                        onSeek = onSeek,
+                        onImportLrc = { imported ->
+                            val targetSongId = song.id
+                            rawLrc = imported
+                            scope.launch(Dispatchers.IO) {
+                                LyricsStore.save(context, targetSongId, imported)
+                            }
+                        },
+                        onEditClick = { showLyricsEditor = true },
+                        modifier = Modifier.fillMaxSize()
                     )
-                    if (song.albumArtUri != null) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(song.albumArtUri)
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = song.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(artworkShape)
+                } else {
+                    val maxW = maxWidth * 0.84f
+                    val maxH = maxHeight * 0.92f
+                    val artSize = if (maxW < maxH) maxW else maxH
+
+                    Box(
+                        modifier = Modifier
+                            .size(artSize)
+                            .clip(artworkShape)
+                            .background(Color(0xFF141419))
+                            .border(1.5.dp, Color(0xFF3A3A46), artworkShape)
+                            .clickable { showLyrics = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Album,
+                            contentDescription = null,
+                            tint = accentColor.copy(alpha = 0.65f),
+                            modifier = Modifier.size(92.dp)
                         )
+                        if (song.albumArtUri != null) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(song.albumArtUri)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(artworkShape)
+                            )
+                        }
                     }
                 }
             }
 
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = song.title,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${song.artist} • ${song.album}",
-                    fontSize = 14.sp,
-                    color = Color(0xFFA1A1AA),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = song.title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${song.artist} • ${song.album}",
+                        fontSize = 14.sp,
+                        color = Color(0xFFA1A1AA),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .themedCard(
+                            isGlass = isGlass,
+                            cornerRadius = 14.dp,
+                            accentColor = accentColor,
+                            isActive = showLyrics
+                        )
+                        .clickable { showLyrics = !showLyrics },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (showLyrics) Icons.Rounded.Album else Icons.Rounded.MusicNote,
+                        contentDescription = if (showLyrics) "Tampilkan Cover" else "Tampilkan Lirik",
+                        tint = if (showLyrics) accentColor else Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -2938,6 +2996,31 @@ private fun NowPlayingOverlay(
                     onClick = onOpenSleepTimer
                 )
             }
+        }
+
+        if (showLyricsEditor) {
+            LyricsEditorDialog(
+                title = song.title,
+                initialRawLrc = rawLrc,
+                currentPositionMs = positionMs,
+                isGlass = isGlass,
+                accentColor = accentColor,
+                onDismiss = { showLyricsEditor = false },
+                onSave = { finalText ->
+                    val targetSongId = song.id
+                    val trimmed = finalText.trim()
+                    rawLrc = trimmed
+                    showLyricsEditor = false
+                    scope.launch(Dispatchers.IO) {
+                        LyricsStore.save(context, targetSongId, trimmed)
+                    }
+                    Toast.makeText(
+                        context,
+                        if (trimmed.isBlank()) "Lirik dihapus" else "Lirik disimpan",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            )
         }
     }
 }
