@@ -366,6 +366,7 @@ private object PrefsStore {
     private const val KEY_DIM_ALPHA = "dim_alpha"
     private const val KEY_ACCENT_HEX = "accent_hex"
     private const val KEY_SONG_OVERRIDES = "song_meta_overrides_json"
+    private const val KEY_GLASS_MODE = "glass_mode"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -474,6 +475,13 @@ private object PrefsStore {
             .putFloat(KEY_DIM_ALPHA, config.dimAlpha)
             .putLong(KEY_ACCENT_HEX, config.accentColorHex)
             .apply()
+    }
+
+    fun loadGlassMode(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_GLASS_MODE, true)
+
+    fun saveGlassMode(context: Context, isGlass: Boolean) {
+        prefs(context).edit().putBoolean(KEY_GLASS_MODE, isGlass).apply()
     }
 }
 
@@ -764,6 +772,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
 
     var themeConfig by remember { mutableStateOf(PrefsStore.loadTheme(context)) }
     val accentColor = remember(themeConfig.accentColorHex) { Color(themeConfig.accentColorHex) }
+    var isGlassMode by remember { mutableStateOf(PrefsStore.loadGlassMode(context)) }
 
     val colorScheme = remember(accentColor) {
         darkColorScheme(
@@ -1076,6 +1085,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                             },
                             accentColor = accentColor,
                             showSearch = selectedTab == MainTab.SONGS,
+                            showRefresh = selectedTab != MainTab.THEME,
                             searchVisible = searchVisible,
                             searchQuery = searchQuery,
                             onSearchToggle = {
@@ -1217,6 +1227,11 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
 
                             MainTab.THEME -> ThemeTab(
                                 config = themeConfig,
+                                isGlass = isGlassMode,
+                                onGlassChange = { glass ->
+                                    isGlassMode = glass
+                                    PrefsStore.saveGlassMode(context, glass)
+                                },
                                 versionName = appVersionName,
                                 accentColor = accentColor,
                                 onPickWallpaper = { wallpaperPickerLauncher.launch(arrayOf("image/*")) },
@@ -1269,53 +1284,15 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                         }
                     }
 
-                    Surface(
-                        color = Color(0xFF0A0A0D).copy(alpha = 0.96f),
-                        shape = RoundedCornerShape(32.dp),
-                        border = BorderStroke(1.dp, Color(0xFF27272A)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        NavigationBar(
-                            containerColor = Color.Transparent,
-                            contentColor = Color.White,
-                            tonalElevation = 0.dp,
-                            windowInsets = WindowInsets(0, 0, 0, 0)
-                        ) {
-                            MainTab.entries.forEach { tab ->
-                                val selected = selectedTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        selectedTab = tab
-                                        if (tab != MainTab.PLAYLISTS) activePlaylistId = null
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = tab.icon,
-                                            contentDescription = tab.label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            fontSize = 11.sp,
-                                            maxLines = 1
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = accentColor,
-                                        selectedTextColor = accentColor,
-                                        indicatorColor = accentColor.copy(alpha = 0.16f),
-                                        unselectedIconColor = Color(0xFF71717A),
-                                        unselectedTextColor = Color(0xFF71717A)
-                                    )
-                                )
-                            }
+                    FloatingCapsuleNavBar(
+                        selectedTab = selectedTab,
+                        isGlass = isGlassMode,
+                        accentColor = accentColor,
+                        onSelectTab = { tab ->
+                            selectedTab = tab
+                            if (tab != MainTab.PLAYLISTS) activePlaylistId = null
                         }
-                    }
+                    )    
                 }
             }
 
@@ -1575,6 +1552,7 @@ private fun HeaderBar(
     subtitle: String,
     accentColor: Color,
     showSearch: Boolean,
+    showRefresh: Boolean = true,
     searchVisible: Boolean,
     searchQuery: String,
     onSearchToggle: () -> Unit,
@@ -1614,12 +1592,14 @@ private fun HeaderBar(
                     )
                 }
             }
-            IconButton(onClick = onRefresh) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Pindai Ulang",
-                    tint = Color(0xFFD4D4D8)
-                )
+            if (showRefresh) {
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Pindai Ulang",
+                        tint = Color(0xFFD4D4D8)
+                    )
+                }
             }
         }
 
@@ -2352,6 +2332,8 @@ private fun FoldersTab(
 @Composable
 private fun ThemeTab(
     config: ThemeConfig,
+    isGlass: Boolean,
+    onGlassChange: (Boolean) -> Unit,
     versionName: String,
     accentColor: Color,
     onPickWallpaper: () -> Unit,
@@ -2366,6 +2348,28 @@ private fun ThemeTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .themedCard(isGlass = isGlass, cornerRadius = 16.dp, accentColor = accentColor)
+                    .padding(16.dp)
+            ) {
+                Text("Gaya Tampilan", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (isGlass) "Mode kaca transparan ala iOS" else "Mode gelap solid yang tegas",
+                    fontSize = 12.sp,
+                    color = Color(0xFFA1A1AA)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                GlassSolidSwitch(
+                    isGlass = isGlass,
+                    accentColor = accentColor,
+                    onToggle = onGlassChange
+                )
+            }
+        }
         item {
             Column(
                 modifier = Modifier
