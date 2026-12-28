@@ -1199,6 +1199,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                     PlaylistsTab(
                                         playlists = playlists,
                                         accentColor = accentColor,
+                                        isGlass = isGlassMode,
                                         onCreateClick = {
                                             editingPlaylist = null
                                             showCreatePlaylistDialog = true
@@ -1222,6 +1223,7 @@ private fun MusicPlayerRoot(mediaController: MediaController?) {
                                 folders = folderGroups,
                                 hiddenFolders = hiddenFolders,
                                 accentColor = accentColor,
+                                isGlass = isGlassMode,
                                 onToggleFolder = { toggleFolderHidden(it) }
                             )
 
@@ -1897,6 +1899,7 @@ private fun SongRow(
 private fun PlaylistsTab(
     playlists: List<PlaylistItem>,
     accentColor: Color,
+    isGlass: Boolean,
     onCreateClick: () -> Unit,
     onPlaylistClick: (PlaylistItem) -> Unit,
     onPlayPlaylist: (PlaylistItem) -> Unit,
@@ -1949,8 +1952,7 @@ private fun PlaylistsTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .background(Color(0xFF121217).copy(alpha = 0.88f))
-                            .border(1.dp, Color(0xFF27272A), shape)
+                            .themedCard(isGlass = isGlass, cornerRadius = 16.dp, accentColor = accentColor)
                             .clickable { onPlaylistClick(pl) }
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2243,6 +2245,7 @@ private fun FoldersTab(
     folders: List<Pair<String, List<SongItem>>>,
     hiddenFolders: Set<String>,
     accentColor: Color,
+    isGlass: Boolean,
     onToggleFolder: (String) -> Unit
 ) {
     if (folders.isEmpty()) {
@@ -2281,12 +2284,7 @@ private fun FoldersTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(Color(0xFF121217).copy(alpha = 0.85f))
-                    .border(
-                        1.dp,
-                        if (isVisible) Color(0xFF27272A) else Color(0xFF1F1F24),
-                        shape
-                    )
+                    .themedCard(isGlass = isGlass, cornerRadius = 14.dp, accentColor = accentColor)
                     .clickable { onToggleFolder(path) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
